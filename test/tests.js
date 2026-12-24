@@ -1,8 +1,6 @@
 // Open test/ in a browser on the laptop. All data here is invented.
-import { money, parseCapture } from '../js/parse.js';
+import { money, parseCapture, readPayments } from '../js/parse.js';
 import * as L from '../js/logic.js';
-import { client } from '../js/github.js';
-import { fakeGitHub } from './fake-github.js';
 
 const out = [];
 const eq = (name, got, want) => { const a = JSON.stringify(got), b = JSON.stringify(want); out.push({ name, ok: a === b, got: a, want: b }); };
@@ -81,19 +79,25 @@ eq('newest wins', L.merge([rec({ note: 'old' })], [rec({ note: 'new', updated: '
 eq('csv quoting', L.toCsv([rec({ note: 'a, "b"' })]).split('\r\n')[1].endsWith('"a, ""b"""'), true);
 eq('local day', L.addDays('2027-02-28', 1), '2027-03-01');
 
-// GitHub client against the stand-in
-const gh = fakeGitHub();
-const c = client('good', gh.fetch);
-eq('private check', await c.check(), true);
-eq('missing folder is empty', await c.list('phone'), []);
-const sha = await c.write('phone/2027-01.json', { v: 1, records: [rec({ note: 'café 陈' })] }, undefined, 'x');
-eq('unicode round trip', (await c.read('phone/2027-01.json')).json.records[0].note, 'café 陈');
-eq('stale write refused', await c.write('phone/2027-01.json', {}, 'wrong', 'x').catch((x) => x.kind), 'conflict');
-eq('good write accepted', typeof (await c.write('phone/2027-01.json', {}, sha, 'x')), 'string');
-eq('bad key named', await client('bad', gh.fetch).check().catch((x) => x.kind), 'key');
-eq('offline named', await client('good', () => Promise.reject(new TypeError('x'))).check().catch((x) => x.kind), 'offline');
-for (let i = 0; i < 205; i++) gh.addComment(`wallet\namount: RM${i + 1}.00\nshop: S${i}\ncard: C`, '2027-01-05T00:00:00Z');
-eq('all pages read', (await c.captures('')).length, 205);
+// Files: payments written by Shortcuts, the file for the laptop, and what a picked file is
+const pay = '=== 2027-01-05T12:30:00+08:00\nwallet\namount: RM23.40\nshop: SAMPLE GROCER\ncard: Example\n=== 2027-01-05T12:31:00+08:00\r\nnote Example\r\nYou spent RM88.00 at RESTORAN ABC on 05 Jan 2027 with your card ending 1111.\r\n';
+const got = readPayments(pay);
+eq('payments file read', got.map((x) => [x.at, x.kind, x.amount, x.shop]), [['2027-01-05T04:30:00.000Z', 'spend', 23.4, 'SAMPLE GROCER'], ['2027-01-05T04:31:00.000Z', 'spend', 88, 'RESTORAN ABC']]);
+eq('same file, same ids', readPayments(pay).map((x) => x.id), got.map((x) => x.id));
+eq('longer file keeps the old ids', readPayments(`${pay}=== 2027-01-06T08:00:00+08:00\nwallet\namount: RM5\nshop: X\ncard: Y`).slice(0, 2).map((x) => x.id), got.map((x) => x.id));
+eq('two identical taps in one minute stay two', new Set(readPayments(`${pay}${pay}`).map((x) => x.id)).size, 4);
+eq('unreadable date still kept', readPayments('=== some day\nwallet\namount: RM5\nshop: X\ncard: Y', new Date(T))[0].at, '2027-01-05T04:30:00.000Z');
+eq('date in words', readPayments('=== 5 Jan 2027 at 12:30\nwallet\namount: RM5\nshop: X\ncard: Y')[0].at.slice(0, 7), '2027-01');
+eq('code in the file hidden', readPayments('=== 2027-01-05T12:30:00+08:00\nnote Second\nYour TAC is 123456 for RM500.00')[0].text, '(a security message, not kept)');
+eq('empty file', readPayments('').length, 0);
+eq('entry without text skipped', readPayments('=== 2027-01-05T12:30:00+08:00\n').length, 0);
+const p = L.packet([rec({ note: 'café 陈' })], '9.9.9', new Date(2027, 0, 5, 7, 8, 9));
+eq('file name', p.name, 'ledger-phone-2027-01-05-070809.json');
+eq('file comes back whole', [L.readFile(p.text).kind, L.readFile(p.text).records[0].note], ['entries', 'café 陈']);
+eq('lists recognised', L.readFile(JSON.stringify({ kind: 'ledger-lists', ...ref })).kind, 'lists');
+eq('broken lists refused', L.readFile('{"kind":"ledger-lists"}').kind, 'other');
+eq('broken entries refused', L.readFile('{"kind":"ledger-phone","records":[{"id":"A"}]}').kind, 'other');
+eq('plain text', L.readFile(pay).kind, 'other');
 
 const bad = out.filter((x) => !x.ok);
 document.title = bad.length ? `${bad.length} FAILED` : `All ${out.length} passed`;

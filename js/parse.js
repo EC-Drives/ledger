@@ -50,6 +50,28 @@ const fields = (lines) => {
   return f;
 };
 
+// A short, repeatable id, so loading the same file twice adds nothing.
+const idOf = (s) => {
+  let a = 0x811c9dc5, b = 5381;
+  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 16777619) >>> 0; b = (Math.imul(b, 33) + c) >>> 0; }
+  return `PAY-${a.toString(36)}${b.toString(36)}`;
+};
+
+/** The text file Shortcuts adds to: a line "=== <date and time>" before each payment. */
+export function readPayments(text, now = new Date()) {
+  const seen = new Map();
+  return String(text || '').replace(/\r/g, '').split(/^={3,}[ \t]*/m).slice(1).map((part) => {
+    const cut = part.indexOf('\n');
+    const when = tidy(cut < 0 ? part : part.slice(0, cut));
+    const body = cut < 0 ? '' : part.slice(cut + 1).trim();
+    const t = new Date(when.replace(/\bat\b/i, ' '));
+    const key = `${when}\n${body}`;
+    const n = (seen.get(key) || 0) + 1;
+    seen.set(key, n);
+    return body ? parseCapture({ id: idOf(key) + (n > 1 ? `-${n}` : ''), body, created_at: (Number.isNaN(t.getTime()) ? now : t).toISOString() }) : null;
+  }).filter(Boolean);
+}
+
 /** comment: {id, body, created_at}. Returns {id, at, source, kind, ...}; kind is 'spend', 'refund', 'unclear' or 'ignore'. */
 export function parseCapture(comment) {
   const body = String(comment.body || '').replace(/\r/g, '');

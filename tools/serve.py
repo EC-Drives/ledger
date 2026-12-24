@@ -48,7 +48,7 @@ def main():
     handler = functools.partial(Handler, directory=ROOT)
     server = http.server.ThreadingHTTPServer(('127.0.0.1', port), handler)
     url = f'http://localhost:{port}/'
-    print(f'Sepang Lap Timer is running at {url}  (press Ctrl+C to stop)', flush=True)
+    print(f'Ledger is running at {url}  (press Ctrl+C to stop)', flush=True)
     if '--open' in sys.argv:
         webbrowser.open(url)
     try:

@@ -2,28 +2,28 @@
 
 A small expense recorder for the iPhone Home Screen. Record a payment in a few seconds, confirm card payments that arrive by themselves, and see the month at a glance.
 
-- Works offline. Entries are kept on the phone and sent when there is a connection.
-- This repository holds the app only. Entries live in a separate **private** repository, reached with a key that the owner pastes into the app once.
-- No tracking and no other servers: the app talks to `api.github.com` and nothing else.
+- Works offline. Entries are kept on the phone.
+- This repository holds the app only, and no personal data. The app has no network code and its security policy allows no other server, so entries leave the phone only when the owner sends a file.
 
 ## Use
 
-Open the site in Safari, tap Share, then **Add to Home Screen**. Open it from the Home Screen icon and go to **More** to connect it.
+Open the site in Safari, tap Share, then **Add to Home Screen**, and open it from the Home Screen icon.
 
-The key is a GitHub fine-grained token limited to the one private repository, with *Contents* and *Issues* set to read and write.
+- **More > Send to laptop** makes one file holding every entry and opens the share sheet. Save it to the folder the laptop reads.
+- **More > Load lists from laptop** brings in payees, categories, bills and cards.
+- **Load card payments** reads the text file that the iPhone's Shortcuts app adds to. **Show the steps** explains how to set that up.
+- To move to a new phone, load the newest `ledger-phone-….json` file there.
 
 ## How it fits together
 
 | Part | What it does |
 |---|---|
-| `js/parse.js` | Reads a card tap, bank email or app alert. Add new wordings here. |
-| `js/logic.js` | Matching, suggestions, bills due, totals. No screen or network code. |
-| `js/github.js` | The only network code. |
-| `js/store.js` | On-device storage and sync. |
+| `js/parse.js` | Reads a card tap, bank email or app alert, and the payments file. Add new wordings here. |
+| `js/logic.js` | Matching, suggestions, bills due, totals, the file formats. No screen code. |
+| `js/store.js` | On-device storage, and taking files in and out. |
 | `js/app.js` | The screens. |
-| `js/config.js` | Which private repository to use. |
 
-In the private repository: `phone/YYYY-MM.json` holds entries, `ref/app.json` holds the lists (categories, payees, bills, cards), and comments on issue 1 are the incoming captures.
+The payments file has a line `=== <date and time>` before each payment.
 
 ## Changing it
 

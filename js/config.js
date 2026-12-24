@@ -1,11 +1,7 @@
-// Where the app keeps its data. The data repository is private; this app's own code is public and holds no personal data.
-export const VERSION = '1.0.0';
-export const API = 'https://api.github.com';
-export const OWNER = 'EC-Drives';
-export const REPO = 'ledger-data';
-export const INBOX = 1; // the issue whose comments are the captures from the iPhone
+// This code is public and holds no personal data. Entries stay on the phone until the owner sends a file to the laptop.
+export const VERSION = '1.1.0';
 
-// Used until the private list has been downloaded.
+// Used until the lists from the laptop have been loaded.
 export const STARTER = {
   v: 1,
   start: '',

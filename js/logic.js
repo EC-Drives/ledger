@@ -24,6 +24,23 @@ export function merge(...lists) {
   return [...by.values()];
 }
 
+/** The file sent to the laptop. It always holds every entry, so only the newest one matters. */
+export function packet(records, version, now = new Date()) {
+  return {
+    name: `ledger-phone-${localDay(now)}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.json`,
+    text: `${JSON.stringify({ v: 1, kind: 'ledger-phone', made: now.toISOString(), app: version, records }, null, 1)}\n`,
+  };
+}
+
+/** Says what a file picked by the user is: 'lists', 'entries', or 'other' for plain text. */
+export function readFile(text) {
+  let j;
+  try { j = JSON.parse(text); } catch { return { kind: 'other' }; }
+  if (j && j.kind === 'ledger-lists' && ['categories', 'payees', 'bills', 'cards'].every((k) => Array.isArray(j[k]))) return { kind: 'lists', lists: j };
+  if (j && j.kind === 'ledger-phone' && Array.isArray(j.records) && j.records.every((r) => r && r.id && r.updated && r.date)) return { kind: 'entries', records: j.records };
+  return { kind: 'other' };
+}
+
 /** The same purchase can arrive twice: once from the Apple Pay tap and once from the bank. */
 export function groupCaptures(captures, minutes = 20) {
   const list = captures.filter((c) => c.kind !== 'ignore').sort((a, b) => (a.at < b.at ? -1 : 1));
