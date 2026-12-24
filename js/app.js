@@ -288,6 +288,12 @@ async function exportCsv() {
 /** Keys are only accepted in the Home Screen app, whose storage is its own. In Safari, other sites at the same address could reach them. */
 const installed = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches || ['localhost', '127.0.0.1'].includes(location.hostname);
 
+/** GitHub's own page for making a key, with everything filled in except which store it opens (GitHub does not allow that part to be filled in). */
+const keyPage = (name, rights) => h('a', { href: `https://github.com/settings/personal-access-tokens/new?name=${encodeURIComponent(name)}&target_name=${OWNER}&expires_in=366&${rights}`, target: '_blank', rel: 'noopener noreferrer' }, 'Open GitHub’s key page');
+const keySteps = (name, rights) => h('ol', {}, h('li', {}, keyPage(name, rights), '. Sign in if it asks.'),
+  h('li', {}, 'Under Repository access choose ', h('b', {}, 'Only select repositories'), ', then ', h('b', {}, REPO), '. Leave the rest as it is.'),
+  h('li', {}, 'Tap ', h('b', {}, 'Generate token'), ', then copy the key.'));
+
 /** The key first; then a new recovery code, or the existing one if the store already has it. */
 function connectSheet() {
   sheet('Connect', (close) => {
@@ -305,7 +311,7 @@ function connectSheet() {
     };
     const field = (id, label, props) => [h('label', { htmlFor: id }, label), h('input', { id, autocomplete: 'off', autocapitalize: 'off', spellcheck: false, ...props })];
     const finish = async (access, code) => { const ok = await S.connect(access, code); close(); toast(ok ? 'Connected' : 'Connected, but the first sync did not finish'); draw(); };
-    step(field('access', 'GitHub key for this app', { type: 'password', placeholder: 'github_pat_…' }), 'Next', async () => {
+    step([keySteps('Ledger app', 'contents=write&issues=write'), field('access', 'Paste the key here', { type: 'password', placeholder: 'github_pat_…' })], 'Next', async () => {
       const access = $('access').value.trim();
       if (await S.tryKey(access)) {
         step([h('p', {}, 'Your store already has a recovery code. Type it here.'), field('code', 'Recovery code', { type: 'text', autocapitalize: 'characters' })], 'Connect', () => finish(access, $('code').value));
@@ -331,12 +337,14 @@ function setupGuide() {
   const copy = (text, what) => h('button', { type: 'button', class: 'secondary small', onclick: () => copyText(text, what) }, `Copy ${what.toLowerCase()}`);
   sheet('Automatic capture', () => h('div', { class: 'guide' },
     h('p', {}, 'Set this up once, in Apple’s Shortcuts app. Do part 1 first, then add whichever of the others you want.'),
+    h('h3', {}, 'First, a second key'),
+    h('p', {}, 'This one can only leave and remove notes. It cannot open your entries.'), keySteps('Ledger card notes', 'issues=write'),
     h('h3', {}, '1. The sender'),
     h('ol', {}, h('li', {}, 'Make a new shortcut and name it ', h('b', {}, 'Log to Ledger'), '.'),
       h('li', {}, 'Add the action ', h('b', {}, 'Get Contents of URL'), ' and paste this address. ', copy(`${API}/repos/${OWNER}/${REPO}/milestones`, 'Address')),
       h('li', {}, 'Above it, add the action ', h('b', {}, 'Random Number'), ', from 1 to 999999999.'),
       h('li', {}, 'Tap the arrow on Get Contents of URL. Set Method to ', h('b', {}, 'POST'), '.'),
-      h('li', {}, 'Under Headers add ', h('b', {}, 'Authorization'), '. For its value type ', h('b', {}, 'Bearer'), ', a space, then paste your ', h('b', {}, 'second'), ' GitHub key, the one that can only leave notes. Never use the app’s own key here.'),
+      h('li', {}, 'Under Headers add ', h('b', {}, 'Authorization'), '. For its value type ', h('b', {}, 'Bearer'), ', a space, then paste the ', h('b', {}, 'second'), ' key. Never use the app’s own key here.'),
       h('li', {}, 'Request Body: ', h('b', {}, 'JSON'), '. Add a Text field named ', h('b', {}, 'title'), ' with the ', h('b', {}, 'Random Number'), ', and a Text field named ', h('b', {}, 'description'), ' with the ', h('b', {}, 'Shortcut Input'), '.')),
     h('h3', {}, '2. Apple Pay taps'),
     h('ol', {}, h('li', {}, 'Make another new shortcut. Tap Edit, then Automation, and choose ', h('b', {}, 'Transaction'), ' (it may be called Wallet). Tick your cards.'),
