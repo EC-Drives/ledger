@@ -1,5 +1,6 @@
-import { VERSION } from './config.js';
+import { VERSION, OWNER, REPO, API } from './config.js';
 import * as S from './store.js';
+import { newCode } from './vault.js';
 import { localDay, dayOf, addDays, monthOf, newId, waiting, lookalike, suggest, topPayees, findPayee, flowOf, isMoneyIn, billsDue, monthTotals, toCsv } from './logic.js';
 
 const { state } = S;
@@ -127,8 +128,10 @@ function entryForm({ start = {}, saveLabel = 'Save', onSave, onCancel, onDelete,
 // ------------------------------------------------------------------ sheet
 function sheet(title, build) {
   const d = $('sheet');
-  const close = () => d.close();
+  const wipe = () => d.replaceChildren(); // keys and codes must not linger in a closed window
+  const close = () => { d.close(); wipe(); };
   d.replaceChildren(h('header', {}, h('h2', {}, title), h('button', { type: 'button', class: 'plain', onclick: close }, 'Close')), build(close));
+  d.oncancel = () => setTimeout(wipe);
   d.showModal();
   d.scrollTop = 0;
 }
@@ -159,7 +162,7 @@ const screens = {
   confirm() {
     const groups = waiting(state.captures, state.records);
     const bills = billsDue(state.ref, state.records, state.captures);
-    const out = [h('h1', {}, 'To confirm'), h('div', { class: 'row' }, h('button', { type: 'button', class: 'secondary', onclick: pickFile }, 'Load card payments'))];
+    const out = [h('h1', {}, 'To confirm')];
     if (!groups.length && !bills.length) {
       out.push(h('div', { class: 'empty' }, h('p', {}, state.captures.length || state.records.length ? 'Nothing waiting. You are up to date.' : 'Card payments and regular bills will appear here.'),
         state.captures.length ? '' : h('button', { type: 'button', class: 'plain', onclick: () => { location.hash = '#more'; } }, 'Set up automatic capture')));
@@ -194,19 +197,23 @@ const screens = {
 
   more() {
     const n = state.records.filter((r) => r.kind !== 'dismiss' && !r.deleted).length;
-    const left = state.dirty.length;
+    const on = S.connected();
+    const problem = state.problem ? h('p', { class: 'error' }, state.problem.kind === 'offline' ? 'No connection. Your entries are safe on this phone and will be sent later.' : `${state.problem.message}.`) : '';
     return [h('h1', {}, 'More'),
-      h('section', { class: 'card' }, h('h2', {}, 'Your laptop'),
-        h('p', {}, state.lastSent ? `Last sent ${dated(dayOf(state.lastSent))}, ${clock(state.lastSent)}.` : 'Nothing has been sent yet.', left ? ` ${left} new or changed since then.` : n ? ' Everything is sent.' : ''),
-        h('p', { class: 'muted' }, 'Until you send them, your entries exist only on this phone. Each file holds everything, so a missed week does no harm. Use Wi-Fi at home, or email when you are travelling.'),
-        h('div', { class: 'row' }, h('button', { type: 'button', class: left ? 'primary' : 'secondary', onclick: sendToLaptop }, 'Send to laptop'),
-          h('button', { type: 'button', class: 'plain', onclick: sendGuide }, 'How to send'),
-          h('button', { type: 'button', class: 'plain', onclick: pickFile }, 'Load lists from laptop'))),
-      h('section', { class: 'card' }, h('h2', {}, 'Automatic capture'), h('p', {}, 'The iPhone’s Shortcuts app can note each card payment in a small file. Load that file here and confirm what each one was.'),
-        h('div', { class: 'row' }, h('button', { type: 'button', class: 'secondary', onclick: pickFile }, 'Load card payments'), h('button', { type: 'button', class: 'plain', onclick: setupGuide }, 'Show the steps'))),
-      h('section', { class: 'card' }, h('h2', {}, 'Your data'), h('p', {}, `Entries on this phone: ${n}.`, state.ref.through ? ` Last entry in the Master when the lists were made: ${dated(state.ref.through)}.` : ''),
+      h('section', { class: 'card' }, h('h2', {}, 'Connection to your Master'),
+        on ? [h('p', {}, state.lastSync ? `Last synced ${dated(dayOf(state.lastSync))}, ${clock(state.lastSync)}.` : 'Connected.', state.dirty.length ? ` ${state.dirty.length} waiting to be sent.` : ' Everything is sent.'), problem,
+          h('p', { class: 'muted' }, 'Your entries are scrambled before they leave this phone, so GitHub holds only unreadable text.'),
+          h('div', { class: 'row' }, h('button', { type: 'button', class: 'secondary', onclick: async () => { const ok = await S.sync(); toast(ok ? 'Synced' : 'Could not sync'); } }, 'Sync now'),
+            h('button', { type: 'button', class: 'plain danger', onclick: () => { if (confirm('Remove both keys from this phone? Entries stay on the phone.')) S.disconnect(); } }, 'Disconnect'))]
+          : [h('p', {}, 'Entries are saved on this phone only. Connect once to send them, scrambled, to your private store.'),
+            installed() ? h('button', { type: 'button', class: 'primary', onclick: connectSheet }, 'Connect')
+              : h('p', { class: 'muted' }, 'To connect, first add Ledger to your Home Screen (Share, then Add to Home Screen) and open it from its icon. Your keys then stay in this app, apart from Safari.')]),
+      h('section', { class: 'card' }, h('h2', {}, 'Automatic capture'), h('p', {}, 'The iPhone’s Shortcuts app sends each card payment here for you to confirm. Those notes can be read on GitHub until the app next syncs, then they are deleted.'),
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'secondary', onclick: setupGuide }, 'Show the steps'),
+          on ? h('button', { type: 'button', class: 'plain', onclick: async () => { try { await S.sendTest(); await S.sync(); location.hash = '#confirm'; } catch (x) { toast(x.message); } } }, 'Send a test (RM1)') : '')),
+      h('section', { class: 'card' }, h('h2', {}, 'Your data'), h('p', {}, `Entries on this phone: ${n}.`, state.ref.through ? ` Last entry in the Master: ${dated(state.ref.through)}.` : ''),
         h('button', { type: 'button', class: 'secondary', onclick: exportCsv }, 'Save a copy (CSV)')),
-      h('p', { class: 'muted' }, `Ledger ${VERSION}. This app cannot send anything over the internet by itself. Entries dated before ${state.ref.start ? dated(state.ref.start) : 'the start date'} are practice and stay out of the Master.`)];
+      h('p', { class: 'muted' }, `Ledger ${VERSION}. Entries dated before ${state.ref.start ? dated(state.ref.start) : 'the start date'} are practice and stay out of the Master.`)];
   },
 };
 
@@ -270,62 +277,67 @@ function billCard(b) {
       h('button', { type: 'button', class: 'plain', onclick: async () => { const r = { id: `SKIP-${b.key}`.replace(/\s+/g, '_'), kind: 'dismiss', bill: b.key, from: [], date: b.date }; await S.put(r); toast('Skipped for this month', 'Undo', () => S.put({ ...r, deleted: true })); } }, 'Not this month')));
 }
 
-/** Hands a file to the iPhone's share sheet, or downloads it where there is none. False if the user cancelled. */
-async function handOver(name, text, type) {
-  const file = new File([text], name, { type });
-  if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file] }); return true; } catch (e) { if (e.name === 'AbortError') return false; throw e; }
-  }
-  const a = h('a', { href: URL.createObjectURL(file), download: name });
+async function exportCsv() {
+  const file = new File([toCsv(state.records)], `ledger-${localDay()}.csv`, { type: 'text/csv' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch { /* cancelled */ } return; }
+  const a = h('a', { href: URL.createObjectURL(file), download: file.name });
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  return true;
 }
-const exportCsv = () => handOver(`ledger-${localDay()}.csv`, toCsv(state.records), 'text/csv');
-async function sendToLaptop() {
-  if (!state.records.length) { toast('No entries to send yet'); return; }
-  const f = S.outgoing();
-  try {
-    if (await handOver(f.name, f.text, 'application/json')) { await f.done(); toast('File handed over'); } else toast('Not sent');
-  } catch { toast('The iPhone could not open the share screen. Try again.'); }
+
+/** Keys are only accepted in the Home Screen app, whose storage is its own. In Safari, other sites at the same address could reach them. */
+const installed = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches || ['localhost', '127.0.0.1'].includes(location.hostname);
+
+/** The key first; then a new recovery code, or the existing one if the store already has it. */
+function connectSheet() {
+  sheet('Connect', (close) => {
+    const box = h('div', { class: 'guide' });
+    const step = (kids, button, run) => {
+      const err = h('p', { class: 'error', role: 'alert' });
+      const go = h('button', { type: 'submit', class: 'primary' }, button);
+      box.replaceChildren(h('form', { onsubmit: async (e) => {
+        e.preventDefault();
+        go.disabled = true;
+        try { await run(); } catch (x) { err.textContent = `${x.message}.`; }
+        go.disabled = false;
+      } }, kids, err, go));
+      box.querySelector('input')?.focus();
+    };
+    const field = (id, label, props) => [h('label', { htmlFor: id }, label), h('input', { id, autocomplete: 'off', autocapitalize: 'off', spellcheck: false, ...props })];
+    const finish = async (access, code) => { const ok = await S.connect(access, code); close(); toast(ok ? 'Connected' : 'Connected, but the first sync did not finish'); draw(); };
+    step(field('access', 'GitHub key for this app', { type: 'password', placeholder: 'github_pat_…' }), 'Next', async () => {
+      const access = $('access').value.trim();
+      if (await S.tryKey(access)) {
+        step([h('p', {}, 'Your store already has a recovery code. Type it here.'), field('code', 'Recovery code', { type: 'text', autocapitalize: 'characters' })], 'Connect', () => finish(access, $('code').value));
+        return;
+      }
+      const code = await newCode();
+      step([h('p', {}, 'This is your recovery code. Save it in your password manager or on paper now. You need it once on the laptop, and again if you change phones.'),
+        h('p', { class: 'code' }, code), h('button', { type: 'button', class: 'secondary small', onclick: () => copyText(code, 'Code') }, 'Copy code'),
+        h('p', { class: 'muted' }, 'It is not shown again. Without it nobody can open the stored entries, including you.'),
+        field('last', 'Saved it? Type the last 5 characters', { type: 'text', autocapitalize: 'characters' })], 'Connect', async () => {
+        if ($('last').value.trim().toUpperCase() !== code.slice(-5)) throw new Error('Those are not the last 5 characters');
+        navigator.clipboard?.writeText(' ').catch(() => {}); // do not leave the code or the key there
+        await finish(access, code);
+      });
+    });
+    return box;
+  });
 }
-function sendGuide() {
-  sheet('How to send', () => h('div', { class: 'guide' },
-    h('h3', {}, 'At home, over Wi-Fi'),
-    h('ol', {}, h('li', {}, 'Have the laptop on and awake, on the same Wi-Fi as this phone.'),
-      h('li', {}, 'Tap ', h('b', {}, 'Send to laptop'), ', then ', h('b', {}, 'Save to Files'), '.'),
-      h('li', {}, 'Under Shared, choose your laptop, then the ', h('b', {}, 'Phone data'), ' folder, and tap Save. If the laptop is not listed, open the Files app and connect to it first.')),
-    h('h3', {}, 'When travelling, by email'),
-    h('ol', {}, h('li', {}, 'Tap ', h('b', {}, 'Send to laptop'), ', then ', h('b', {}, 'Mail'), ' or ', h('b', {}, 'Gmail'), '.'),
-      h('li', {}, 'Send it to your own address. Leave the file’s name as it is, so it can be found.')),
-    h('p', { class: 'muted' }, 'An emailed file passes through your email provider and stays there until you delete it. A file saved over home Wi-Fi does not go through any online service.'),
-    h('h3', {}, 'New lists from the laptop'),
-    h('p', {}, 'Tap Load lists from laptop and pick ', h('b', {}, 'ledger-lists.json'), ' in the same Phone data folder.')));
-}
-function pickFile() {
-  const i = h('input', { type: 'file', accept: '.json,.txt,application/json,text/plain', hidden: true, onchange: async () => {
-    const f = i.files[0];
-    i.remove();
-    if (!f) return;
-    try {
-      const got = await S.takeIn(await f.text());
-      toast({ lists: `Lists loaded: ${got.count} payees`, entries: `Entries loaded: ${got.count}`, payments: got.count ? `New payments: ${got.count}` : 'No new payments in that file' }[got.kind]);
-      if (got.kind === 'payments' && got.count) location.hash = '#confirm';
-    } catch (e) { toast(e.message); }
-  } });
-  document.body.append(i);
-  i.click();
-}
+async function copyText(text, what) { try { await navigator.clipboard.writeText(text); toast(`${what} copied`); } catch { toast('Press and hold to copy instead'); } }
 
 function setupGuide() {
   const setup = state.ref.setup || {};
-  const copy = (text, what) => h('button', { type: 'button', class: 'secondary small', onclick: async () => { try { await navigator.clipboard.writeText(text); toast(`${what} copied`); } catch { toast('Press and hold to copy instead'); } } }, `Copy ${what.toLowerCase()}`);
+  const copy = (text, what) => h('button', { type: 'button', class: 'secondary small', onclick: () => copyText(text, what) }, `Copy ${what.toLowerCase()}`);
   sheet('Automatic capture', () => h('div', { class: 'guide' },
     h('p', {}, 'Set this up once, in Apple’s Shortcuts app. Do part 1 first, then add whichever of the others you want.'),
-    h('h3', {}, '1. The note-taker'),
+    h('h3', {}, '1. The sender'),
     h('ol', {}, h('li', {}, 'Make a new shortcut and name it ', h('b', {}, 'Log to Ledger'), '.'),
-      h('li', {}, 'Add a ', h('b', {}, 'Text'), ' action and type three equals signs and a space. Insert ', h('b', {}, 'Current Date'), ', tap it, and set Date Format to ', h('b', {}, 'ISO 8601'), ' with the time included. On the next line insert ', h('b', {}, 'Shortcut Input'), '.'),
-      h('li', {}, 'Add ', h('b', {}, 'Append to Text File'), '. Name the file ', h('b', {}, 'ledger-payments.txt'), ' and leave Make New Line on. Shortcuts normally keeps this file in the Shortcuts folder of your iCloud Drive.')),
+      h('li', {}, 'Add the action ', h('b', {}, 'Get Contents of URL'), ' and paste this address. ', copy(`${API}/repos/${OWNER}/${REPO}/milestones`, 'Address')),
+      h('li', {}, 'Above it, add the action ', h('b', {}, 'Random Number'), ', from 1 to 999999999.'),
+      h('li', {}, 'Tap the arrow on Get Contents of URL. Set Method to ', h('b', {}, 'POST'), '.'),
+      h('li', {}, 'Under Headers add ', h('b', {}, 'Authorization'), '. For its value type ', h('b', {}, 'Bearer'), ', a space, then paste your ', h('b', {}, 'second'), ' GitHub key, the one that can only leave notes. Never use the app’s own key here.'),
+      h('li', {}, 'Request Body: ', h('b', {}, 'JSON'), '. Add a Text field named ', h('b', {}, 'title'), ' with the ', h('b', {}, 'Random Number'), ', and a Text field named ', h('b', {}, 'description'), ' with the ', h('b', {}, 'Shortcut Input'), '.')),
     h('h3', {}, '2. Apple Pay taps'),
     h('ol', {}, h('li', {}, 'Make another new shortcut. Tap Edit, then Automation, and choose ', h('b', {}, 'Transaction'), ' (it may be called Wallet). Tick your cards.'),
       h('li', {}, 'Add a ', h('b', {}, 'Text'), ' action and paste this. ', copy('wallet\namount: \nshop: \ncard: ', 'Text')),
@@ -339,8 +351,6 @@ function setupGuide() {
     (setup.apps || ['Bank']).map((name, i) => [h('h3', {}, `${3 + (setup.emails || []).length + i}. ${name} app alerts`),
       h('ol', {}, h('li', {}, 'New shortcut, Automation, ', h('b', {}, 'Notification'), '. Choose the app, and filter for the text ', h('b', {}, 'RM'), '.'),
         h('li', {}, 'Text action: ', copy(`note ${name}\n`, 'Text'), ' then insert the notification’s text on the second line.'), h('li', {}, 'Run Shortcut: Log to Ledger, with the Text.'))]),
-    h('h3', {}, 'When you want to confirm payments'),
-    h('p', {}, 'Tap Load card payments and pick ledger-payments.txt. Loading the same file again adds only what is new.'),
     h('p', { class: 'muted' }, 'Sign-in codes are never needed. If one slips through, the app hides it. The same purchase reported twice is shown once.')));
 }
 
@@ -359,8 +369,8 @@ function frame() {
   b.textContent = n > 99 ? '99+' : n;
   const s = $('sync');
   const left = state.dirty.length;
-  s.className = left ? 'off' : state.lastSent ? 'ok' : 'off';
-  s.textContent = left ? `${left} to send` : state.lastSent ? 'Sent to laptop' : 'On this phone only';
+  s.className = !S.connected() ? 'off' : state.status;
+  s.textContent = !S.connected() ? 'On this phone only' : state.status === 'syncing' ? 'Syncing' : state.status === 'problem' ? 'Needs attention' : left ? `${left} to send` : 'Synced';
   if (navigator.setAppBadge) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
 }
 function route() {
@@ -369,7 +379,7 @@ function route() {
   draw();
   scrollTo(0, 0);
 }
-// A redraw must not wipe what is being typed or searched for.
+// A sync must not wipe what is being typed or searched for.
 let shownRef = null;
 S.onChange(() => {
   const typing = view.tab === 'add' ? $('f-amount')?.value || $('f-payee')?.value || state.ref === shownRef
@@ -377,10 +387,14 @@ S.onChange(() => {
   if (typing) frame(); else draw();
 });
 addEventListener('hashchange', route);
+addEventListener('online', () => S.sync());
+document.addEventListener('visibilitychange', () => { if (!document.hidden) S.sync(); });
 
 export async function start() {
+  if (window.top !== window.self) return; // never run inside another site's page
   await S.open();
   route();
+  S.sync();
   if ('serviceWorker' in navigator && !['localhost', '127.0.0.1'].includes(location.hostname)) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 if (!document.documentElement.dataset.manual) start();

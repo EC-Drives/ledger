@@ -1,7 +1,10 @@
-// This code is public and holds no personal data. Entries stay on the phone until the owner sends a file to the laptop.
-export const VERSION = '1.1.1';
+// Where the app keeps its data. That repository is private, and everything the app puts there is scrambled first. This code is public and holds no personal data.
+export const VERSION = '1.2.0';
+export const API = 'https://api.github.com';
+export const OWNER = 'EC-Drives';
+export const REPO = 'ledger-data';
 
-// Used until the lists from the laptop have been loaded.
+// Used until the lists from the laptop have arrived.
 export const STARTER = {
   v: 1,
   start: '',

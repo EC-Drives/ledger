@@ -3,27 +3,37 @@
 A small expense recorder for the iPhone Home Screen. Record a payment in a few seconds, confirm card payments that arrive by themselves, and see the month at a glance.
 
 - Works offline. Entries are kept on the phone.
-- This repository holds the app only, and no personal data. The app has no network code and its security policy allows no other server, so entries leave the phone only when the owner sends a file.
+- Entries sync with a separate private repository. They are scrambled on the phone first (AES-256-GCM), so GitHub stores only unreadable text.
+- This repository holds the app only, and no personal data.
 
 ## Use
 
-Open the site in Safari, tap Share, then **Add to Home Screen**, and open it from the Home Screen icon.
+Open the site in Safari, tap Share, then **Add to Home Screen**, and open it from the Home Screen icon. Then **More > Connect**: paste a GitHub key, and save the recovery code it shows.
 
-- **More > Send to laptop** makes one file holding every entry and opens the share sheet. Save it to the folder the laptop reads, or email it to yourself when away. **How to send** lists the steps.
-- **More > Load lists from laptop** brings in payees, categories, bills and cards.
-- **Load card payments** reads the text file that the iPhone's Shortcuts app adds to. **Show the steps** explains how to set that up.
-- To move to a new phone, load the newest `ledger-phone-….json` file there.
+| Key | Made at GitHub, Settings, Developer settings, Fine-grained tokens | Allowed to |
+|---|---|---|
+| App | Only the `ledger-data` repository | Contents: read and write. Issues: read and write |
+| Card notes | Only the `ledger-data` repository | Issues: read and write |
 
 ## How it fits together
 
 | Part | What it does |
 |---|---|
-| `js/parse.js` | Reads a card tap, bank email or app alert, and the payments file. Add new wordings here. |
-| `js/logic.js` | Matching, suggestions, bills due, totals, the file formats. No screen code. |
-| `js/store.js` | On-device storage, and taking files in and out. |
+| `js/vault.js` | The recovery code and the scrambling. The laptop's program matches it exactly. |
+| `js/github.js` | The only code that uses the network. |
+| `js/store.js` | On-device storage, connecting and syncing. |
+| `js/parse.js` | Reads a card tap, bank email or app alert. Add new wordings here. |
+| `js/logic.js` | Matching, suggestions, bills due, totals. No screen code. |
 | `js/app.js` | The screens. |
 
-The payments file has a line `=== <date and time>` before each payment.
+## Security
+
+- The private repository holds `vault.json` (proves a code is right), `ref/app.json` (lists from the laptop), `phone/<month>.json` (entries) and `notes/all.json` (card notes). All are scrambled, each tied to its own file name, so a changed, swapped or planted file is refused.
+- Card notes arrive readable, as milestones, because Shortcuts cannot scramble them. The app stores them scrambled and deletes the readable copy at the next sync. Milestones are used because GitHub copies issue comments into its activity feed, where they outlive deletion.
+- The app refuses a store that is not private, a key that is not fine-grained, and connecting outside the Home Screen app.
+- `index.html` lets the app contact only the `ledger-data` address and run only its own scripts.
+- On the phone the encryption key cannot be exported, and the GitHub key is stored scrambled with it. The recovery code is never stored.
+- What this does not stop: someone who controls the GitHub account could publish a changed app that reads entries on the phone. The laptop compares the published app with its own copy before every sync, and two-factor sign-in is the main defence.
 
 ## Changing it
 

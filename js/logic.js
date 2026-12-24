@@ -24,23 +24,6 @@ export function merge(...lists) {
   return [...by.values()];
 }
 
-/** The file sent to the laptop. It always holds every entry, so only the newest one matters. */
-export function packet(records, version, now = new Date()) {
-  return {
-    name: `ledger-phone-${localDay(now)}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.json`,
-    text: `${JSON.stringify({ v: 1, kind: 'ledger-phone', made: now.toISOString(), app: version, records }, null, 1)}\n`,
-  };
-}
-
-/** Says what a file picked by the user is: 'lists', 'entries', or 'other' for plain text. */
-export function readFile(text) {
-  let j;
-  try { j = JSON.parse(text); } catch { return { kind: 'other' }; }
-  if (j && j.kind === 'ledger-lists' && ['categories', 'payees', 'bills', 'cards'].every((k) => Array.isArray(j[k]))) return { kind: 'lists', lists: j };
-  if (j && j.kind === 'ledger-phone' && Array.isArray(j.records) && j.records.every((r) => r && r.id && r.updated && r.date)) return { kind: 'entries', records: j.records };
-  return { kind: 'other' };
-}
-
 /** The same purchase can arrive twice: once from the Apple Pay tap and once from the bank. */
 export function groupCaptures(captures, minutes = 20) {
   const list = captures.filter((c) => c.kind !== 'ignore').sort((a, b) => (a.at < b.at ? -1 : 1));
@@ -60,6 +43,13 @@ export function groupCaptures(captures, minutes = 20) {
 }
 
 const handledIds = (records) => new Set(records.filter((r) => !r.deleted).flatMap((r) => r.from || []));
+
+/** Card notes are only needed until they are dealt with. After 60 days the finished ones go. */
+export function trimCaptures(captures, records, today = localDay()) {
+  const done = handledIds(records);
+  const cutoff = addDays(today, -60);
+  return captures.filter((c) => dayOf(c.at) >= cutoff || !(c.kind === 'ignore' || done.has(c.id))).slice(-3000); // a flood of notes must not stop the sync
+}
 
 /** Captures still waiting for a decision, newest first. */
 export function waiting(captures, records) {
@@ -191,6 +181,7 @@ export function monthTotals(records, ref, month) {
 
 export function toCsv(records) {
   const q = (v) => (/[",\n]/.test(String(v ?? '')) ? `"${String(v).replace(/"/g, '""')}"` : String(v ?? ''));
+  const safe = (v) => (typeof v === 'string' && /^[=+\-@\t\r]/.test(v) ? `'${v}` : v); // so Excel never runs a shop's name as a formula
   const cols = ['id', 'date', 'payee', 'flow', 'category', 'amount', 'card', 'shop', 'note'];
-  return [cols.join(','), ...records.filter((r) => !r.deleted && r.kind !== 'dismiss').sort((a, b) => (a.date < b.date ? -1 : 1)).map((r) => cols.map((c) => q(r[c])).join(','))].join('\r\n');
+  return [cols.join(','), ...records.filter((r) => !r.deleted && r.kind !== 'dismiss').sort((a, b) => (a.date < b.date ? -1 : 1)).map((r) => cols.map((c) => q(safe(r[c]))).join(','))].join('\r\n');
 }

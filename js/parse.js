@@ -27,7 +27,7 @@ export function money(text) {
   return null;
 }
 
-const tidy = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+const tidy = (s, longest = 400) => String(s || '').replace(/[\s\p{C}]+/gu, ' ').trim().slice(0, longest); // \p{C}: hidden characters
 
 // The words after "at" or "di", up to the end of the phrase.
 function shopIn(text) {
@@ -50,46 +50,24 @@ const fields = (lines) => {
   return f;
 };
 
-// A short, repeatable id, so loading the same file twice adds nothing.
-const idOf = (s) => {
-  let a = 0x811c9dc5, b = 5381;
-  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 16777619) >>> 0; b = (Math.imul(b, 33) + c) >>> 0; }
-  return `PAY-${a.toString(36)}${b.toString(36)}`;
-};
-
-/** The text file Shortcuts adds to: a line "=== <date and time>" before each payment. */
-export function readPayments(text, now = new Date()) {
-  const seen = new Map();
-  return String(text || '').replace(/\r/g, '').split(/^={3,}[ \t]*/m).slice(1).map((part) => {
-    const cut = part.indexOf('\n');
-    const when = tidy(cut < 0 ? part : part.slice(0, cut));
-    const body = cut < 0 ? '' : part.slice(cut + 1).trim();
-    const t = new Date(when.replace(/\bat\b/i, ' '));
-    const key = `${when}\n${body}`;
-    const n = (seen.get(key) || 0) + 1;
-    seen.set(key, n);
-    return body ? parseCapture({ id: idOf(key) + (n > 1 ? `-${n}` : ''), body, created_at: (Number.isNaN(t.getTime()) ? now : t).toISOString() }) : null;
-  }).filter(Boolean);
-}
-
-/** comment: {id, body, created_at}. Returns {id, at, source, kind, ...}; kind is 'spend', 'refund', 'unclear' or 'ignore'. */
+/** comment: {id, body, created_at}, written by a shortcut and never trusted. Returns {id, at, source, kind, ...}; kind is 'spend', 'refund', 'unclear' or 'ignore'. */
 export function parseCapture(comment) {
-  const body = String(comment.body || '').replace(/\r/g, '');
+  const body = String(comment.body || '').slice(0, 4000).replace(/\r/g, '');
   const [first, ...rest] = body.split('\n');
   const [src, ...who] = first.trim().split(/\s+/);
   const source = (src || '').toLowerCase();
-  const base = { id: comment.id, at: comment.created_at, source, from: who.join(' '), text: '' };
+  const base = { id: comment.id, at: comment.created_at, source: source.slice(0, 20), from: tidy(who.join(' '), 60), text: '' };
   if (source === 'wallet') {
     const f = fields(rest);
     const v = money(f.amount);
-    const shop = tidy(f.shop || f.merchant);
-    return { ...base, kind: v ? 'spend' : 'unclear', ...(v || {}), shop, card: tidy(f.card), text: tidy(rest.join(' ')) };
+    const shop = tidy(f.shop || f.merchant, 120);
+    return { ...base, kind: v ? 'spend' : 'unclear', ...(v || {}), shop, card: tidy(f.card, 80), text: tidy(rest.join(' ')) };
   }
   const text = tidy(['email', 'note', 'message'].includes(source) ? rest.join('\n') : body);
   if (SECRET.test(text)) return { ...base, kind: 'ignore', text: '(a security message, not kept)' };
   if (NOT_SPENDING.test(text)) return { ...base, kind: 'ignore', text };
   const v = money(text);
-  const out = { ...base, text: text.slice(0, 400), shop: shopIn(text), card: cardIn(text), ...(v || {}) };
+  const out = { ...base, text, shop: shopIn(text).slice(0, 120), card: cardIn(text), ...(v || {}) };
   out.kind = v ? (REFUND.test(text) ? 'refund' : 'spend') : 'unclear';
   return out;
 }

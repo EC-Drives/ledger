@@ -1,6 +1,9 @@
 // Open test/ in a browser on the laptop. All data here is invented.
-import { money, parseCapture, readPayments } from '../js/parse.js';
+import { money, parseCapture } from '../js/parse.js';
 import * as L from '../js/logic.js';
+import * as V from '../js/vault.js';
+import * as S from '../js/store.js';
+import { fakeGitHub } from './fake-github.js';
 
 const out = [];
 const eq = (name, got, want) => { const a = JSON.stringify(got), b = JSON.stringify(want); out.push({ name, ok: a === b, got: a, want: b }); };
@@ -38,7 +41,7 @@ eq('two real taps stay apart', L.groupCaptures([w88, { ...w88, id: 11, at: '2027
 eq('an hour apart stays apart', L.groupCaptures([w88, { ...n, at: '2027-01-05T05:40:00Z' }]).length, 2);
 
 // Waiting, matching, learning
-const rec = (o) => ({ id: 'A', kind: 'entry', date: '2027-01-05', payee: 'lunch with kids', category: 'Dining and takeaway', flow: 'Living expense', amount: -88, from: [], updated: '2027-01-05T05:00:00Z', created: '2027-01-05T05:00:00Z', ...o });
+const rec = (o) => ({ id: 'A', kind: 'entry', date: '2027-01-05', payee: 'lunch with Alex', category: 'Dining and takeaway', flow: 'Living expense', amount: -88, from: [], updated: '2027-01-05T05:00:00Z', created: '2027-01-05T05:00:00Z', ...o });
 eq('waiting', L.waiting([w88, n], []).length, 1);
 eq('handled', L.waiting([w88, n], [rec({ from: [4] })]).length, 0);
 eq('undo brings it back', L.waiting([w88, n], [rec({ from: [4], deleted: true })]).length, 1);
@@ -47,7 +50,7 @@ eq('different amount not matched', L.lookalike(L.waiting([w88], [])[0], [rec({ a
 const ref = {
   start: '2027-01-01', cards: ['Example Mastercard', 'Cash'],
   categories: [{ category: 'Dining and takeaway', group: 'Food', flow: 'Living expense' }, { category: 'Groceries', group: 'Food', flow: 'Living expense' }, { category: 'Vehicle instalments', group: 'Loans', flow: 'Debt repayment' }, { category: 'Other income', group: 'Money in', flow: 'Income' }],
-  payees: [{ payee: 'groceries', category: 'Groceries', flow: 'Living expense', times: 9 }, { payee: 'dinner with wife', category: 'Dining and takeaway', flow: 'Living expense', times: 30 }, { payee: 'lunch', category: 'Dining and takeaway', flow: 'Living expense', times: 10 }],
+  payees: [{ payee: 'groceries', category: 'Groceries', flow: 'Living expense', times: 9 }, { payee: 'dinner with Sam', category: 'Dining and takeaway', flow: 'Living expense', times: 30 }, { payee: 'lunch', category: 'Dining and takeaway', flow: 'Living expense', times: 10 }],
   bills: [{ bill: 'Car', match: 'car inst', amount: 900, day: 3, category: 'Vehicle instalments' }, { bill: 'Late', match: 'late', amount: 5, day: 31, category: 'Groceries' }],
 };
 eq('category from shop', L.suggest(L.waiting([w], [])[0], ref, []).category, 'Groceries');
@@ -61,7 +64,7 @@ const late = { ...n, id: 30, at: '2027-01-05T09:00:00Z' };
 eq('late bank note matched to a confirmed tap', L.lookalike(L.waiting([w88, late], [rec({ from: [10] })])[0], [rec({ from: [10] })], [w88, late]).id, 'A');
 eq('second tap is not matched to the first', L.lookalike({ ...w88, items: [w88] }, [rec({ from: [10] })], [w88]), null);
 eq('lunch offered at noon', L.topPayees(ref, [], { category: 'Dining and takeaway', hour: 12 })[0].payee, 'lunch');
-eq('dinner offered at night', L.topPayees(ref, [], { category: 'Dining and takeaway', hour: 20 })[0].payee, 'dinner with wife');
+eq('dinner offered at night', L.topPayees(ref, [], { category: 'Dining and takeaway', hour: 20 })[0].payee, 'dinner with Sam');
 
 // Bills
 eq('bill due', L.billsDue(ref, [], [], '2027-01-05').map((b) => b.bill), ['Car']);
@@ -79,25 +82,98 @@ eq('newest wins', L.merge([rec({ note: 'old' })], [rec({ note: 'new', updated: '
 eq('csv quoting', L.toCsv([rec({ note: 'a, "b"' })]).split('\r\n')[1].endsWith('"a, ""b"""'), true);
 eq('local day', L.addDays('2027-02-28', 1), '2027-03-01');
 
-// Files: payments written by Shortcuts, the file for the laptop, and what a picked file is
-const pay = '=== 2027-01-05T12:30:00+08:00\nwallet\namount: RM23.40\nshop: SAMPLE GROCER\ncard: Example\n=== 2027-01-05T12:31:00+08:00\r\nnote Example\r\nYou spent RM88.00 at RESTORAN ABC on 05 Jan 2027 with your card ending 1111.\r\n';
-const got = readPayments(pay);
-eq('payments file read', got.map((x) => [x.at, x.kind, x.amount, x.shop]), [['2027-01-05T04:30:00.000Z', 'spend', 23.4, 'SAMPLE GROCER'], ['2027-01-05T04:31:00.000Z', 'spend', 88, 'RESTORAN ABC']]);
-eq('same file, same ids', readPayments(pay).map((x) => x.id), got.map((x) => x.id));
-eq('longer file keeps the old ids', readPayments(`${pay}=== 2027-01-06T08:00:00+08:00\nwallet\namount: RM5\nshop: X\ncard: Y`).slice(0, 2).map((x) => x.id), got.map((x) => x.id));
-eq('two identical taps in one minute stay two', new Set(readPayments(`${pay}${pay}`).map((x) => x.id)).size, 4);
-eq('unreadable date still kept', readPayments('=== some day\nwallet\namount: RM5\nshop: X\ncard: Y', new Date(T))[0].at, '2027-01-05T04:30:00.000Z');
-eq('date in words', readPayments('=== 5 Jan 2027 at 12:30\nwallet\namount: RM5\nshop: X\ncard: Y')[0].at.slice(0, 7), '2027-01');
-eq('code in the file hidden', readPayments('=== 2027-01-05T12:30:00+08:00\nnote Second\nYour TAC is 123456 for RM500.00')[0].text, '(a security message, not kept)');
-eq('empty file', readPayments('').length, 0);
-eq('entry without text skipped', readPayments('=== 2027-01-05T12:30:00+08:00\n').length, 0);
-const p = L.packet([rec({ note: 'café 陈' })], '9.9.9', new Date(2027, 0, 5, 7, 8, 9));
-eq('file name', p.name, 'ledger-phone-2027-01-05-070809.json');
-eq('file comes back whole', [L.readFile(p.text).kind, L.readFile(p.text).records[0].note], ['entries', 'café 陈']);
-eq('lists recognised', L.readFile(JSON.stringify({ kind: 'ledger-lists', ...ref })).kind, 'lists');
-eq('broken lists refused', L.readFile('{"kind":"ledger-lists"}').kind, 'other');
-eq('broken entries refused', L.readFile('{"kind":"ledger-phone","records":[{"id":"A"}]}').kind, 'other');
-eq('plain text', L.readFile(pay).kind, 'other');
+eq('csv cannot carry a formula', L.toCsv([rec({ payee: '=1+1', amount: -5 })]).split('\r\n')[1].split(',').slice(2, 6).join(), "'=1+1,Living expense,Dining and takeaway,-5");
+const old = (o) => ({ id: 1, at: '2026-10-01T00:00:00Z', kind: 'spend', ...o });
+eq('finished notes are dropped after 60 days', L.trimCaptures([old({ id: 1 }), old({ id: 2 }), old({ id: 3, kind: 'ignore' }), old({ id: 4, at: T })], [rec({ from: [1, 4] })], '2027-01-05').map((c) => c.id), [2, 4]);
+
+// Scrambling. The code and the box below were made by the laptop's program, so this also proves the two agree.
+const CODE = '01234-56789-ABCDE-FGHJK-MNPQR-S6Z86';
+const box = { v: 2, iv: 'AAECAwQFBgcICQoL', data: 'v0ns2quIjc/PsO7gbOZg2vizN/ZVSXBhtJm2DZMbkWpbUq7hOn5aEaq53A==' };
+const fails = (p) => p.then(() => 'no error', (x) => x.kind);
+const k = await V.keyFrom(CODE);
+eq('opens what the laptop sealed', await V.unseal(k, 'phone/2027-01.json', box), { a: 'café 陈', n: -12.5 });
+eq('seals as the laptop does', await V.seal(k, 'phone/2027-01.json', { a: 'café 陈', n: -12.5 }, Uint8Array.from({ length: 12 }, (_, i) => i)), box);
+eq('typed loosely, O for 0 and l for 1', await V.unseal(await V.keyFrom(' o l234 56789abcde fghjk-mnpqr s6z86'), 'phone/2027-01.json', box).then((x) => x.n), -12.5);
+eq('mistyped code', await fails(V.keyFrom(CODE.replace('A', 'B'))), 'code');
+eq('short code', await fails(V.keyFrom('ABC')), 'code');
+eq('another code opens nothing', await fails(V.unseal(await V.keyFrom(await V.newCode()), 'phone/2027-01.json', box)), 'code');
+eq('a file under another name is refused', await fails(V.unseal(k, 'phone/2027-02.json', box)), 'code');
+eq('a changed file is refused', await fails(V.unseal(k, 'phone/2027-01.json', { ...box, data: `w${box.data.slice(1)}` })), 'code');
+eq('a readable file is refused', await fails(V.unseal(k, 'phone/2027-01.json', { records: [] })), 'code');
+eq('the key cannot be taken out', await crypto.subtle.exportKey('raw', k).catch(() => 'refused'), 'refused');
+const codes = new Set(await Promise.all(Array.from({ length: 200 }, V.newCode)));
+eq('new codes are all different and well formed', [codes.size, [...codes].every((c) => /^([0-9A-HJKMNP-TV-Z]{5}-){5}[0-9A-HJKMNP-TV-Z]{5}$/.test(c))], [200, true]);
+eq('same text never looks the same twice', (await V.seal(k, 'x', 1)).data !== (await V.seal(k, 'x', 1)).data, true);
+
+// A phone, the pretend GitHub, and a second phone
+await new Promise((ok) => { const r = indexedDB.deleteDatabase('ledger-test'); r.onsuccess = r.onerror = r.onblocked = ok; });
+const gh = fakeGitHub();
+S.useFetcher(gh.fetch);
+S.useDatabase('ledger-test');
+const PAT = 'github_pat_good';
+const stored = () => [...gh.state.store.values()].map((f) => f.text).join('\n');
+await S.open();
+await S.put(rec({ id: 'APP-1', payee: 'SECRETLUNCH' }));
+eq('nothing is sent before connecting', [await S.sync(), gh.state.calls.length], [false, 0]);
+eq('wrong kind of key', await fails(S.tryKey('ghp_abc')), 'key');
+eq('key GitHub refuses', await fails(S.tryKey('github_pat_bad')), 'key');
+gh.state.isPrivate = false;
+eq('public store refused', [await fails(S.tryKey(PAT)), await fails(S.connect(PAT, CODE)), gh.state.store.size], ['other', 'other', 0]);
+gh.state.isPrivate = true;
+eq('empty store asks for a new code', await S.tryKey(PAT), false);
+gh.addNote('wallet\namount: RM23.40\nshop: SECRETSHOP\ncard: Example');
+eq('connects', [await S.connect(PAT, CODE), S.state.status, S.state.dirty], [true, 'ok', []]);
+eq('files in the store', [...gh.state.store.keys()].sort(), ['notes/all.json', 'phone/2027-01.json', 'vault.json']);
+eq('nothing readable in the store', /SECRET|lunch|88|github_pat|Dining/i.test(stored()), false);
+eq('card note collected, then deleted', [S.state.captures.map((c) => c.shop), gh.state.list.length], [['SECRETSHOP'], 0]);
+eq('keys are not kept in the open', /github_pat|01234|56789/.test(JSON.stringify(S.state)), false);
+const jan = 'phone/2027-01.json';
+const older = gh.state.store.get(jan);
+await S.put(rec({ id: 'APP-1', payee: 'SECRETLUNCH', amount: -900 }));
+await S.sync();
+gh.state.store.set(jan, { ...older, sha: 'rolled-back' });
+await S.sync();
+eq('an older file put back is mended', (await V.unseal(k, jan, JSON.parse(gh.state.store.get(jan).text))).records.map((r) => r.amount), [-900]);
+gh.state.store.delete(jan);
+await S.sync();
+eq('a deleted file is sent again', (await V.unseal(k, jan, JSON.parse(gh.state.store.get(jan).text))).records.length, 1);
+eq('oversized notes are cut', ((c) => [c.shop.length, c.card.length, c.text.length, c.from.length])(parseCapture({ id: 1, body: `wallet ${'w'.repeat(999)}\namount: RM1\nshop: ${'s'.repeat(999)}\ncard: ${'c'.repeat(999)}\n${'x'.repeat(60000)}`, created_at: T })), [120, 80, 400, 60]);
+eq('hidden characters are dropped from a note', parseCapture({ id: 1, body: 'wallet\namount: RM1\nshop: \u0085=A\u200bB', created_at: T }).shop, '=A B');
+eq('store with a code asks for it', await S.tryKey(PAT), true);
+for (let i = 0; i < 205; i++) gh.addNote(`wallet\namount: RM${i + 1}.00\nshop: S${i}\ncard: C`);
+await S.sync();
+eq('every page of notes is read and cleared', [S.state.captures.length, gh.state.list.length], [206, 0]);
+gh.state.isPrivate = false;
+await S.put(rec({ id: 'APP-2' }));
+eq('stops if the store becomes public', [await S.sync(), S.state.status, S.state.dirty], [false, 'problem', ['APP-2']]);
+gh.state.isPrivate = true;
+gh.state.offline = true;
+eq('offline keeps entries waiting', [await S.sync(), S.state.status, S.state.dirty], [false, 'offline', ['APP-2']]);
+gh.state.offline = false;
+eq('sent when back', [await S.sync(), S.state.dirty], [true, []]);
+const month = gh.state.store.get('phone/2027-01.json');
+const theirs = await V.unseal(k, 'phone/2027-01.json', JSON.parse(month.text));
+gh.state.store.set('phone/2027-01.json', { text: JSON.stringify(await V.seal(k, 'phone/2027-01.json', { records: [...theirs.records, rec({ id: 'APP-9' })] })), sha: 'other' });
+await S.put(rec({ id: 'APP-3' }));
+await S.sync();
+eq('another phone’s entry is kept', S.state.records.map((r) => r.id).sort(), ['APP-1', 'APP-2', 'APP-3', 'APP-9']);
+gh.state.store.set('phone/2027-01.json', { text: '{"records":[]}', sha: 'planted' });
+await S.put(rec({ id: 'APP-4' }));
+eq('a planted file stops the sync and is not overwritten', [await S.sync(), S.state.problem.kind, S.state.records.length, gh.state.store.get('phone/2027-01.json').sha], [false, 'code', 5, 'planted']);
+gh.state.store.delete('phone/2027-01.json');
+S.state.files = {};
+await S.disconnect();
+eq('disconnect forgets both keys', [S.state.vault, S.state.access, S.connected(), S.state.records.length], [null, null, false, 5]);
+eq('wrong code on a new phone', await fails(S.connect(PAT, await V.newCode())), 'code');
+eq('still not connected', S.connected(), false);
+await S.connect(PAT, CODE);
+Object.assign(S.state, { records: [], captures: [], dirty: [], files: {} });
+await S.sync();
+eq('a new phone with the code gets everything back', [S.state.records.length, S.state.captures.length], [5, 206]);
+eq('only this store is ever contacted', gh.state.calls.every((c) => / \/repos\/EC-Drives\/ledger-data(\/|$)/.test(c)), true);
+await S.disconnect();
+await new Promise((ok) => setTimeout(ok, 1700)); // let any waiting sync run out
+indexedDB.deleteDatabase('ledger-test');
 
 const bad = out.filter((x) => !x.ok);
 document.title = bad.length ? `${bad.length} FAILED` : `All ${out.length} passed`;
