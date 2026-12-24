@@ -1,6 +1,6 @@
 // Keeps the app itself on the phone so it opens with no signal. Entries are kept separately, by js/store.js.
 // Change VERSION (here and in js/config.js) whenever any file below changes; the old copy is then replaced.
-const VERSION = 'ledger-1.1.0';
+const VERSION = 'ledger-1.1.1';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/app.js', 'js/config.js', 'js/logic.js', 'js/parse.js', 'js/store.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png'];
 

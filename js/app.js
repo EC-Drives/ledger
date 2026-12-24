@@ -198,8 +198,9 @@ const screens = {
     return [h('h1', {}, 'More'),
       h('section', { class: 'card' }, h('h2', {}, 'Your laptop'),
         h('p', {}, state.lastSent ? `Last sent ${dated(dayOf(state.lastSent))}, ${clock(state.lastSent)}.` : 'Nothing has been sent yet.', left ? ` ${left} new or changed since then.` : n ? ' Everything is sent.' : ''),
-        h('p', { class: 'muted' }, 'Until you send them, your entries exist only on this phone. Each file holds everything, so a missed week does no harm.'),
+        h('p', { class: 'muted' }, 'Until you send them, your entries exist only on this phone. Each file holds everything, so a missed week does no harm. Use Wi-Fi at home, or email when you are travelling.'),
         h('div', { class: 'row' }, h('button', { type: 'button', class: left ? 'primary' : 'secondary', onclick: sendToLaptop }, 'Send to laptop'),
+          h('button', { type: 'button', class: 'plain', onclick: sendGuide }, 'How to send'),
           h('button', { type: 'button', class: 'plain', onclick: pickFile }, 'Load lists from laptop'))),
       h('section', { class: 'card' }, h('h2', {}, 'Automatic capture'), h('p', {}, 'The iPhone’s Shortcuts app can note each card payment in a small file. Load that file here and confirm what each one was.'),
         h('div', { class: 'row' }, h('button', { type: 'button', class: 'secondary', onclick: pickFile }, 'Load card payments'), h('button', { type: 'button', class: 'plain', onclick: setupGuide }, 'Show the steps'))),
@@ -287,6 +288,19 @@ async function sendToLaptop() {
   try {
     if (await handOver(f.name, f.text, 'application/json')) { await f.done(); toast('File handed over'); } else toast('Not sent');
   } catch { toast('The iPhone could not open the share screen. Try again.'); }
+}
+function sendGuide() {
+  sheet('How to send', () => h('div', { class: 'guide' },
+    h('h3', {}, 'At home, over Wi-Fi'),
+    h('ol', {}, h('li', {}, 'Have the laptop on and awake, on the same Wi-Fi as this phone.'),
+      h('li', {}, 'Tap ', h('b', {}, 'Send to laptop'), ', then ', h('b', {}, 'Save to Files'), '.'),
+      h('li', {}, 'Under Shared, choose your laptop, then the ', h('b', {}, 'Phone data'), ' folder, and tap Save. If the laptop is not listed, open the Files app and connect to it first.')),
+    h('h3', {}, 'When travelling, by email'),
+    h('ol', {}, h('li', {}, 'Tap ', h('b', {}, 'Send to laptop'), ', then ', h('b', {}, 'Mail'), ' or ', h('b', {}, 'Gmail'), '.'),
+      h('li', {}, 'Send it to your own address. Leave the file’s name as it is, so it can be found.')),
+    h('p', { class: 'muted' }, 'An emailed file passes through your email provider and stays there until you delete it. A file saved over home Wi-Fi does not go through any online service.'),
+    h('h3', {}, 'New lists from the laptop'),
+    h('p', {}, 'Tap Load lists from laptop and pick ', h('b', {}, 'ledger-lists.json'), ' in the same Phone data folder.')));
 }
 function pickFile() {
   const i = h('input', { type: 'file', accept: '.json,.txt,application/json,text/plain', hidden: true, onchange: async () => {

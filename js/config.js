@@ -1,5 +1,5 @@
 // This code is public and holds no personal data. Entries stay on the phone until the owner sends a file to the laptop.
-export const VERSION = '1.1.0';
+export const VERSION = '1.1.1';
 
 // Used until the lists from the laptop have been loaded.
 export const STARTER = {

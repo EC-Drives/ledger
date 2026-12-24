@@ -9,7 +9,7 @@ A small expense recorder for the iPhone Home Screen. Record a payment in a few s
 
 Open the site in Safari, tap Share, then **Add to Home Screen**, and open it from the Home Screen icon.
 
-- **More > Send to laptop** makes one file holding every entry and opens the share sheet. Save it to the folder the laptop reads.
+- **More > Send to laptop** makes one file holding every entry and opens the share sheet. Save it to the folder the laptop reads, or email it to yourself when away. **How to send** lists the steps.
 - **More > Load lists from laptop** brings in payees, categories, bills and cards.
 - **Load card payments** reads the text file that the iPhone's Shortcuts app adds to. **Show the steps** explains how to set that up.
 - To move to a new phone, load the newest `ledger-phone-….json` file there.
