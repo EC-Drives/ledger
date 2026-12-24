@@ -1,5 +1,5 @@
 // Where the app keeps its data. That repository is private, and everything the app puts there is scrambled first. This code is public and holds no personal data.
-export const VERSION = '1.2.1';
+export const VERSION = '1.2.2';
 export const API = 'https://api.github.com';
 export const OWNER = 'EC-Drives';
 export const REPO = 'ledger-data';

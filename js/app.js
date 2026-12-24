@@ -289,7 +289,7 @@ async function exportCsv() {
 const installed = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches || ['localhost', '127.0.0.1'].includes(location.hostname);
 
 /** GitHub's own page for making a key, with everything filled in except which store it opens (GitHub does not allow that part to be filled in). */
-const keyPage = (name, rights) => h('a', { href: `https://github.com/settings/personal-access-tokens/new?name=${encodeURIComponent(name)}&target_name=${OWNER}&expires_in=366&${rights}`, target: '_blank', rel: 'noopener noreferrer' }, 'Open GitHub’s key page');
+const keyPage = (name, rights) => h('a', { href: `https://github.com/settings/personal-access-tokens/new?name=${encodeURIComponent(name)}&target_name=${OWNER}&expires_in=365&${rights}`, target: '_blank', rel: 'noopener noreferrer' }, 'Open GitHub’s key page');
 const keySteps = (name, rights) => h('ol', {}, h('li', {}, keyPage(name, rights), '. Sign in if it asks.'),
   h('li', {}, 'Under Repository access choose ', h('b', {}, 'Only select repositories'), ', then ', h('b', {}, REPO), '. Leave the rest as it is.'),
   h('li', {}, 'Tap ', h('b', {}, 'Generate token'), ', then copy the key.'));
